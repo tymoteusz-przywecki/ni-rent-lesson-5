@@ -1,4 +1,4 @@
-from src.models import Apartment, Bill, Parameters, Tenant, Transfer
+from src.models import Apartment, Bill, Parameters, Tenant, Transfer, ApartmentSettlement, TenantSettlement
 
 
 class Manager:
@@ -24,14 +24,52 @@ class Manager:
                 return False
         return True
 
-    def get_apartment_costs(self, apartment_key, year, month):
+    def get_apartment_costs(self, apartment_key: str, year: int | None = None, month: int | None = None) -> float | None:
         if apartment_key not in self.apartments:
+            return None
+        if month is not None and (month<1 or month>12):
             return None
 
         total = 0.0
         for bill in self.bills:
-            if (bill.apartment == apartment_key
-                    and bill.settlement_year == year
-                    and bill.settlement_month == month):
-                total += bill.amount_pln
+            if bill.apartment != apartment_key:
+                continue
+            if year is not None and bill.settlement_year != year:
+                continue
+            if month is not None and bill.settlement_month != month:
+                continue
+            total += bill.amount_pln
         return total
+
+    def create_apartment_settlement(self, apartment_key: str, year: int, month: int) -> ApartmentSettlement | None:
+        total_bills = self.get_apartment_costs(apartment_key, year, month)
+        if total_bills is None:
+            return None
+        total_rent = 0.0  
+        return ApartmentSettlement(
+            apartment=apartment_key,
+            year=year,
+            month=month,
+            total_rent_pln=total_rent,
+            total_bills_pln=total_bills,
+            total_due_pln=total_rent - total_bills,
+        )
+
+    def create_tenant_settlements(self, apartment_settlement: ApartmentSettlement) -> list[TenantSettlement]:
+        tenants = {key: t for key, t in self.tenants.items() if t.apartment == apartment_settlement.apartment}
+        if not tenants:
+            return []
+        share = apartment_settlement.total_bills_pln / len(tenants)
+        return [
+            TenantSettlement(
+                tenant=key,
+                apartment_settlement=apartment_settlement.apartment,
+                year=apartment_settlement.year,
+                month=apartment_settlement.month,
+                rent_pln=0.0,  
+                bills_pln=share,
+                total_due_pln=share,
+                balance_pln=-share,
+            )
+            for key in tenants
+        ]
